@@ -40,21 +40,40 @@ df_merged['diff_deconv_vs_default'] = df_merged['wt_deconv'] - df_merged['wt_def
 # 5. Generar la Matriz de Correlación y Gráficos Comparativos
 plt.figure(figsize=(10, 6))
 
-# Seleccionamos solo las columnas de porcentajes en peso para correlacionar
+# Mapeo para renombrar las columnas con las etiquetas descriptivas
 cols_wt = ['wt_default', 'wt_custom', 'wt_deconv']
-matriz_corr = df_merged[cols_wt].corr()
+cols_mapping = {
+    'wt_default': 'Default',
+    'wt_custom': 'Custom Window',
+    'wt_deconv': 'Deconvolution'
+}
+
+# Seleccionamos, renombramos y calculamos la correlación
+matriz_corr = df_merged[list(cols_mapping.keys())].rename(columns=cols_mapping).corr()
 
 # Mapa de calor de correlación
 sns.heatmap(matriz_corr, annot=True, cmap='coolwarm', vmin=0.8, vmax=1.0, fmt='.4f', 
-            xticklabels=['Default', 'Custom', 'Deconv'], 
-            yticklabels=['Default', 'Custom', 'Deconv'])
-plt.title('Matriz de Correlación entre Métodos (%wt)')
+            xticklabels=True, 
+            yticklabels=True)
+plt.title('Correlation Matrix Between Methods (wt.%)')
 plt.tight_layout()
 plt.show()
 
-# Gráficos de dispersión cruzados (Pairplot) para ver desvíos visuales
-g = sns.pairplot(df_merged[cols_wt], kind='reg', diag_kind='kde')
-g.figure.suptitle("Comparativa de Tendencias Lineales entre los 3 Métodos", y=0.98)
+# 1. Crear el DataFrame con las columnas renombradas para el gráfico
+df_pairplot = df_merged[cols_wt].rename(columns=cols_mapping)
+
+# 2. Generar el pairplot
+g = sns.pairplot(df_pairplot, kind='reg', diag_kind='kde')
+
+# 3. Asignar correctamente las etiquetas a los ejes exteriores del grid
+etiquetas = ['Default', 'Custom Window', 'Deconvolution']
+for ax, label in zip(g.axes[-1, :], etiquetas):
+    ax.set_xlabel(label)
+for ax, label in zip(g.axes[:, 0], etiquetas):
+    ax.set_ylabel(label)
+
+# 4. Ajustar el título superior y mostrar
+g.figure.suptitle("Comparison of Linear Trends Across the 3 Methods", y=0.98)
 g.figure.subplots_adjust(top=0.88)
 plt.show()
 
