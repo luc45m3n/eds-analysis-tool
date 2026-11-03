@@ -63,6 +63,41 @@ def _extract_max_areas(model) -> dict:
             result[element] = {'componente': best_name, 'A_value': best_area}
     return result
 
+def _extract_filtered_areas(model) -> dict:
+    """
+    Extrae las áreas asegurando que se use la familia de rayos X correcta 
+    según el elemento (ej: _La para tierras raras, _Ka para metales de transición/ligeros).
+    """
+    elementos_familia_l = {'La', 'Ce', 'Pr', 'Nd', 'Sm', 'Eu', 'Gd', 'Tb', 'Dy', 'Ho', 'Er', 'Tm', 'Yb', 'Lu'}
+    
+    raw = {}
+    for comp in model:
+        name = comp.name  # Ej: 'Ce_La', 'Ce_Ka', 'Al_Ka'
+        if hasattr(comp, 'A'):
+            element = name.split('_')[0]
+            familia = name.split('_')[1] # 'Ka', 'La', etc.
+            area = float(comp.A.value)
+            
+            if area > 0:
+                # Regla estricta por física de rayos X en TEM
+                if element in elementos_familia_l:
+                    # Para tierras raras, solo nos interesa la familia L (preferentemente _La)
+                    if familia.startswith('L'):
+                        raw.setdefault(element, []).append((name, area))
+                else:
+                    # Para elementos ligeros/transición, nos interesa la familia K
+                    if familia.startswith('K'):
+                        raw.setdefault(element, []).append((name, area))
+
+    result = {}
+    for element, lines in raw.items():
+        if lines:
+            # Seleccionar la línea óptima dentro de la familia permitida
+            best_name, best_area = max(lines, key=lambda x: x[1])
+            result[element] = {'componente': best_name, 'A_value': best_area}
+            
+    return result
+
 
 def perform_deconvolution(
     signal,
@@ -130,7 +165,7 @@ def perform_deconvolution(
         logger.warning(f"Error en re-ajuste tras filtrar contaminantes: {e}")
 
     # 5. Extraer áreas iniciales
-    max_areas = _extract_max_areas(model)
+    max_areas = _extract_filtered_areas(model)
 
     if not max_areas:
         return {
