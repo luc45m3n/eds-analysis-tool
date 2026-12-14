@@ -24,6 +24,7 @@ class App(tk.Tk):
 
         self.style = ttk.Style()
         self.style.theme_use("clam")
+        bg_color = "#f0f0f0"
         self.style.configure(
             "TButton",
             padding=10,
@@ -32,9 +33,33 @@ class App(tk.Tk):
             foreground="white",
         )
         self.style.map("TButton", background=[("active", "#45a049")])
-        self.style.configure("TFrame", background="#f0f0f0")
-        self.style.configure("TLabel", background="#f0f0f0", font=("Helvetica", 10))
-        self.title("Análisis EDS")
+        self.style.configure("TFrame", background=bg_color)
+        self.style.configure("TLabel", background=bg_color, font=("Helvetica", 10))
+        self.style.configure("TLabelFrame", background=bg_color)
+        self.style.configure("TLabelFrame.Label", background=bg_color, 
+                             font=("Helvetica", 10, "bold"))
+        self.style.configure("TCheckbutton", background=bg_color)
+        self.style.configure("TRadiobutton", background=bg_color)
+        self.style.configure("TCombobox", fieldbackground="white", 
+                             background=bg_color)
+        self.style.configure("TEntry", fieldbackground="white")
+
+        # Para el Notebook (pestañas)
+        self.style.configure("TNotebook", background=bg_color)
+        self.style.configure("TNotebook.Tab", background=bg_color, padding=[10, 5])
+        self.style.map("TNotebook.Tab", background=[("selected", bg_color)])
+        self.title("EDS Analysis")
+
+        window_width = 500
+        window_height = 580
+        screen_width = self.winfo_screenwidth()
+        screen_height = self.winfo_screenheight()
+
+        x = int((screen_width / 2) - (window_width / 2))
+        y = int((screen_height / 2) - (window_height / 2))
+
+        self.geometry(f"{window_width}x{window_height}+{x}+{y}")
+        self.minsize(500, 500)
 
         self.create_menu()
 
@@ -56,26 +81,26 @@ class App(tk.Tk):
 
         # Pestañas
         self.tab_analisis = AnalisisEDS(self.notebook, app=self)
-        self.notebook.add(self.tab_analisis, text="Análisis EDS")
+        self.notebook.add(self.tab_analisis, text="EDS Analysis")
 
         self.tab_estadisticas = Estadisticas(self.notebook)
-        self.notebook.add(self.tab_estadisticas, text="Estadísticas")
+        self.notebook.add(self.tab_estadisticas, text="Statistic")
 
     def create_menu(self):
         menubar = tk.Menu(self)
         self.config(menu=menubar)
 
         help_menu = tk.Menu(menubar, tearoff=0)
-        menubar.add_cascade(label="Ayuda", menu=help_menu)
+        menubar.add_cascade(label="Help", menu=help_menu)
 
-        help_menu.add_command(label="Cita", command=self.open_citation)
+        help_menu.add_command(label="References", command=self.open_citation)
         help_menu.add_command(
-            label="Documentación de HyperSpy", command=self.open_web_pageHspy
+            label="HyperSpy documentation", command=self.open_web_pageHspy
         )
         help_menu.add_command(
-            label="Documentación de eXSpy", command=self.open_web_pageeXSpy
+            label="eXSpy documentation", command=self.open_web_pageeXSpy
         )
-        help_menu.add_command(label="Acerca de .", command=self.open_info)
+        help_menu.add_command(label="About...", command=self.open_info)
 
     def open_citation(self):
         webbrowser.open("https://zenodo.org/records/10709941")
@@ -88,24 +113,24 @@ class App(tk.Tk):
 
     def open_info(self):
         newWindow = tk.Toplevel(self)
-        newWindow.title("Acerca de...")
+        newWindow.title("About ...")
         newWindow.geometry("310x280")
         tk.Label(
-            newWindow, text="Semicuantificación EDS de TEM", font=("arial", 10, "bold")
+            newWindow, text="EDS de TEM semicuantification", font=("arial", 10, "bold")
         ).pack()
         tk.Label(
             newWindow,
-            text="Método de cuantificación aplicado: Cliff-Lorimer",
+            text="Cuantification method applied: Cliff-Lorimer",
             font=("arial", 10, "normal"),
         ).pack()
         tk.Label(
             newWindow,
-            text="""Código base en Python 3.0\n Librerías: \n\t-HyperSpy\n\t-Pandas\n\t-NumPy\n\t-Matplotlib\n\t-SciPy\n\t-xml\n\t-tkinter\n\t-PIL""",
+            text="""Python base 3.0 code\n Modules: \n\t-HyperSpy\n\t-Pandas\n\t-NumPy\n\t-Matplotlib\n\t-SciPy\n\t-xml\n\t-tkinter\n\t-PIL""",
             font=("arial", 10, "normal"),
         ).pack()
         tk.Label(
             newWindow,
-            text="Versión 2.0\nProgramado por: Lucas Menger\nConsultas: lucasmenger@cnea.gob.ar\n",
+            text="Versión 3.0\nDeveloped by: Lucas Menger\n lucasmenger@cnea.gob.ar\n",
             font=("arial", 10, "normal"),
         ).pack()
 
@@ -113,7 +138,7 @@ class App(tk.Tk):
         try:
             logo_path = RESOURCES_DIR / "logo.png"
             logo_image = Image.open(logo_path)
-            logo_image.thumbnail((120, 60), Image.LANCZOS)
+            logo_image.thumbnail((90, 75), Image.LANCZOS)
             self.logo_photo = ImageTk.PhotoImage(logo_image)
             self.logo_label = tk.Label(
                 self.top_frame, image=self.logo_photo, bg="#f0f0f0"
@@ -121,8 +146,8 @@ class App(tk.Tk):
             self.logo_label.image = self.logo_photo
             self.logo_label.pack(pady=10)
         except Exception as e:
-            print(f"Error al cargar el logo: {e}")
+            print(f"Error loading logo: {e}")
             self.logo_label = tk.Label(
-                self.main_frame, text="LOGO", font=("Helvetica", 24), bg="#f0f0f0"
+                self.main_frame, text="LOGO", font=("Helvetica", 24), bg= "#f0f0f0"
             )
             self.logo_label.pack(pady=10)

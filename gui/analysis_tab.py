@@ -10,6 +10,8 @@ import logging
 import sys
 import io
 from pathlib import Path
+from typing import List, Optional
+
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from tkinter import scrolledtext
 
@@ -39,89 +41,241 @@ class AnalisisEDS(tk.Frame):
         self._original_stdout = sys.stdout
         self._original_stderr = sys.stderr
 
-        # --- Widgets existentes ---
+        # =========================================================================
+        # ESTRUCTURA CON SCROLL VERTICAL
+        # =========================================================================
+        # Frame contenedor principal (divide: canvas arriba + botones abajo fijos)
+        self.main_container = ttk.Frame(self)
+        self.main_container.pack(fill=tk.BOTH, expand=True)
+
+        # --- Canvas + Scrollbar (zona scrolleable) ---
+        canvas_frame = ttk.Frame(self.main_container)
+        canvas_frame.pack(fill=tk.BOTH, expand=True)
+
+        self.canvas = tk.Canvas(canvas_frame, highlightthickness=0)
+        self.scrollbar = ttk.Scrollbar(
+            canvas_frame, orient="vertical", command=self.canvas.yview
+        )
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+
+        self.scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        # Frame interno donde van todos los widgets scrolleables
+        self.inner_frame = ttk.Frame(self.canvas)
+        self.canvas_window = self.canvas.create_window(
+            (0, 0), window=self.inner_frame, anchor="nw"
+        )
+
+        # Actualizar scrollregion cuando cambie el tamaño del inner_frame
+        def _on_inner_configure(event):
+            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        self.inner_frame.bind("<Configure>", _on_inner_configure)
+
+        # Ajustar el ancho del inner_frame al ancho del canvas
+        def _on_canvas_configure(event):
+            self.canvas.itemconfig(self.canvas_window, width=event.width)
+        self.canvas.bind("<Configure>", _on_canvas_configure)
+
+        # Soporte para rueda del mouse (Windows + Linux)
+        def _on_mousewheel(event):
+            self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        self.canvas.bind_all("<MouseWheel>", _on_mousewheel)
+        # Linux
+        self.canvas.bind_all("<Button-4>", lambda e: self.canvas.yview_scroll(-1, "units"))
+        self.canvas.bind_all("<Button-5>", lambda e: self.canvas.yview_scroll(1, "units"))
+
+        # =========================================================================
+        # WIDGETS (ahora dentro de inner_frame)
+        # =========================================================================
+
+        # --- Working directory ---
         self.select_button = ttk.Button(
-            self, text="Directorio de Trabajo", command=self.select_folder
+            self.inner_frame, text="Working directory", command=self.select_folder
         )
-        self.select_button.pack(pady=5, fill=tk.X)
+        self.select_button.pack(pady=5, fill=tk.X, padx=5)
 
-        self.path_label = ttk.Label(self, text=self.current_path, wraplength=660)
-        self.path_label.pack(pady=5)
+        self.path_label = ttk.Label(
+            self.inner_frame, text=self.current_path, wraplength=660
+        )
+        self.path_label.pack(pady=5, padx=5)
 
-        list_frame = ttk.Frame(self)
-        list_frame.pack(fill=tk.BOTH, expand=True, pady=5)
+        list_frame = ttk.Frame(self.inner_frame)
+        list_frame.pack(fill=tk.BOTH, expand=True, pady=5, padx=5)
 
-        ttk.Label(self, text="Muestra:").pack(pady=2, fill=tk.X)
-        self.muestra_entry = ttk.Entry(self, width=50)
-        self.muestra_entry.pack(pady=2, fill=tk.X)
-        self.muestra_entry.insert(0, "Nombre_Muestra")
+        # --- Sample ---
+        ttk.Label(self.inner_frame, text="Sample:").pack(pady=2, fill=tk.X, padx=5)
+        self.muestra_entry = ttk.Entry(self.inner_frame, width=50)
+        self.muestra_entry.pack(pady=2, fill=tk.X, padx=5)
+        self.muestra_entry.insert(0, "sample_name")
 
+        # --- Elements ---
         self.elementos_entry_var = tk.StringVar(value="Al ,Ca ,Fe, Mg ,Na, Si")
-        ttk.Label(self, text="Elementos (separados por coma):").pack(pady=2, fill=tk.X)
-        self.elementos_entry = ttk.Entry(
-            self, width=50, textvariable=self.elementos_entry_var
+        ttk.Label(self.inner_frame, text="Elements (comma-separated)").pack(
+            pady=2, fill=tk.X, padx=5
         )
-        self.elementos_entry.pack(pady=2, fill=tk.X)
+        self.elementos_entry = ttk.Entry(
+            self.inner_frame, width=50, textvariable=self.elementos_entry_var
+        )
+        self.elementos_entry.pack(pady=2, fill=tk.X, padx=5)
 
-        # --- Selección de unidades ---
-        units_frame = ttk.Frame(self)
-        units_frame.pack(pady=2, fill=tk.X)
-        ttk.Label(units_frame, text="Unidades:").pack(side=tk.LEFT, padx=5)
+        # --- Units + Min counts ---
+        settings_row = ttk.Frame(self.inner_frame)
+        settings_row.pack(pady=2, fill=tk.X, padx=5)
+
+        ttk.Label(settings_row, text="Unit:").pack(side=tk.LEFT, padx=5)
         self.units_var = tk.StringVar(value="wt")
         units_combo = ttk.Combobox(
-            units_frame,
+            settings_row,
             textvariable=self.units_var,
             values=["wt", "at"],
             state="readonly",
             width=5
         )
-        units_combo.pack(side=tk.LEFT, padx=5)
-        ttk.Label(units_frame, text="(wt% / at%)").pack(side=tk.LEFT)
+        units_combo.pack(side=tk.LEFT, padx=(0, 5))
+        ttk.Label(settings_row, text="(wt% / at%)").pack(side=tk.LEFT, padx=(0, 15))
 
-        # --- Selector de umbral ---
-        umbral_frame = ttk.Frame(self)
-        umbral_frame.pack(pady=2, fill=tk.X)
-        ttk.Label(umbral_frame, text="Umbral de filtrado (%):").pack(side=tk.LEFT, padx=5)
-        self.umbral_var = tk.StringVar(value="1.0")
-        self.umbral_entry = ttk.Entry(umbral_frame, textvariable=self.umbral_var, width=8)
-        self.umbral_entry.pack(side=tk.LEFT, padx=5)
-
-        # --- Selector de sensibilidad SNR ---
-        snr_frame = ttk.Frame(self)
-        snr_frame.pack(pady=2, fill=tk.X)
-        ttk.Label(snr_frame, text="Sensibilidad SNR:").pack(side=tk.LEFT, padx=5)
-        self.snr_var = tk.StringVar(value="3.0")
-        snr_combo = ttk.Combobox(
-            snr_frame,
-            textvariable=self.snr_var,
-            values=["0","1.0", "2.0", "3.0", "4.0", "5.0", "10.0"],
-            state="readonly",
-            width=5
+        ttk.Separator(settings_row, orient=tk.VERTICAL).pack(
+            side=tk.LEFT, fill=tk.Y, padx=5
         )
-        snr_combo.pack(side=tk.LEFT, padx=5)
-        ttk.Label(snr_frame, text="(mayor = más estricto)").pack(side=tk.LEFT)
 
-        # --- Carpeta de salida ---
-        ttk.Label(self, text="Carpeta de salida:").pack(pady=2, fill=tk.X)
-        self.output_dir_frame = ttk.Frame(self)
-        self.output_dir_frame.pack(fill=tk.X, pady=2)
+        ttk.Label(settings_row, text="Min. Counts:").pack(side=tk.LEFT, padx=5)
+        self.cuentas_minimas_var = tk.StringVar(value="100000")
+        self.cuentas_minimas_entry = ttk.Entry(
+            settings_row,
+            textvariable=self.cuentas_minimas_var,
+            width=8
+        )
+        self.cuentas_minimas_entry.pack(side=tk.LEFT, padx=5)
+
+        # --- Filter: Threshold + SNR ---
+        filter_frame = tk.LabelFrame(self.inner_frame, text="Filter", bg="#f0f0f0", fg="black")
+        filter_frame.pack(pady=4, fill=tk.X, padx=5)
+
+        filter_row = tk.Frame(filter_frame,  bg="#f0f0f0")
+        filter_row.pack(fill=tk.X, pady=4, padx=5)
+
+        ttk.Label(filter_row, text="Threshold (%):").pack(side=tk.LEFT, padx=(0, 5))
+        self.umbral_var = tk.StringVar(value="1.0")
+        self.umbral_entry = ttk.Entry(filter_row, textvariable=self.umbral_var, width=6)
+        self.umbral_entry.pack(side=tk.LEFT, padx=(0, 15))
+
+        ttk.Separator(filter_row, orient=tk.VERTICAL).pack(
+            side=tk.LEFT, fill=tk.Y, padx=5
+        )
+
+        self.snr_label = ttk.Label(filter_row, text="SNR:")
+        self.snr_label.pack(side=tk.LEFT, padx=(0, 5))
+        self.snr_var = tk.StringVar(value="3.0")
+        self.snr_combo = ttk.Combobox(
+            filter_row,
+            textvariable=self.snr_var,
+            values=["0", "1.0", "2.0", "3.0", "4.0", "5.0", "10.0"],
+            state="readonly",
+            width=4
+        )
+        self.snr_combo.pack(side=tk.LEFT, padx=(0, 5))
+        self.snr_hint = ttk.Label(filter_row, text="(higher = stricter)")
+        self.snr_hint.pack(side=tk.LEFT)
+
+        # --- Integration Method ---
+        integration_frame = tk.LabelFrame(self.inner_frame, text="Integration Method", bg="#f0f0f0", fg="black")
+        integration_frame.pack(pady=4, fill=tk.X, padx=5)
+
+        integration_row = tk.Frame(integration_frame, bg="#f0f0f0")
+        integration_row.pack(fill=tk.X, pady=4, padx=5)
+
+        ttk.Label(integration_row, text="Method:").pack(side=tk.LEFT, padx=(0, 5))
+        self.integration_method_var = tk.StringVar(value="default")
+        integration_combo = ttk.Combobox(
+            integration_row,
+            textvariable=self.integration_method_var,
+            values=["default", "deconvolution", "custom_windows"],
+            state="readonly",
+            width=15
+        )
+        integration_combo.pack(side=tk.LEFT, padx=(0, 15))
+
+        # Parámetros para ventanas personalizadas (oculto por defecto)
+        self.custom_params_frame = tk.Frame(integration_frame, bg="#f0f0f0")
+
+        ttk.Label(self.custom_params_frame, text="Window Left:").pack(side=tk.LEFT, padx=(0, 5))
+        self.window_left_var = tk.StringVar(value="2.0")
+        ttk.Entry(
+            self.custom_params_frame,
+            textvariable=self.window_left_var,
+            width=6
+        ).pack(side=tk.LEFT, padx=(0, 10))
+
+        ttk.Label(self.custom_params_frame, text="Window Right:").pack(side=tk.LEFT, padx=(0, 5))
+        self.window_right_var = tk.StringVar(value="2.0")
+        ttk.Entry(
+            self.custom_params_frame,
+            textvariable=self.window_right_var,
+            width=6
+        ).pack(side=tk.LEFT, padx=(0, 15))
+
+        ttk.Label(self.custom_params_frame, text="Background:").pack(side=tk.LEFT, padx=(0, 5))
+        self.bg_width_var = tk.StringVar(value="1.0")
+        ttk.Entry(
+            self.custom_params_frame,
+            textvariable=self.bg_width_var,
+            width=6
+        ).pack(side=tk.LEFT)
+
+        # --- Output Folder ---
+        ttk.Label(self.inner_frame, text="Output Folder:").pack(pady=2, fill=tk.X, padx=5)
+        self.output_dir_frame = ttk.Frame(self.inner_frame)
+        self.output_dir_frame.pack(fill=tk.X, pady=2, padx=5)
         self.output_dir_entry = ttk.Entry(self.output_dir_frame, width=40)
         self.output_dir_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self.output_dir_entry.insert(0, "salida")
+        self.output_dir_entry.insert(0, "output")
         self.output_dir_button = ttk.Button(
-            self.output_dir_frame, text="Seleccionar", command=self.select_output_dir
+            self.output_dir_frame, text="Select", command=self.select_output_dir
         )
         self.output_dir_button.pack(side=tk.RIGHT, padx=(5, 0))
 
-        # --- Cuentas mínimas ---
-        self.cuentas_minimas_var = tk.StringVar(value="100000")
-        ttk.Label(self, text="Cuentas mínimas:").pack(pady=2, fill=tk.X)
-        self.cuentas_minimas_entry = ttk.Entry(
-            self, width=10, textvariable=self.cuentas_minimas_var
+        # --- Generate PDF ---
+        pdf_frame = ttk.Frame(self.inner_frame)
+        pdf_frame.pack(pady=2, fill=tk.X, padx=5)
+        self.generate_pdf_var = tk.BooleanVar(value=True)
+        pdf_check = ttk.Checkbutton(
+            pdf_frame,
+            text="Generate PDF Report",
+            variable=self.generate_pdf_var
         )
-        self.cuentas_minimas_entry.pack(pady=2, fill=tk.X)
+        pdf_check.pack(side=tk.LEFT, padx=5)
 
-        # --- Lista de archivos ---
+        self.generate_deconv_plot_var = tk.BooleanVar(value=False)
+        self.deconv_plot_check = ttk.Checkbutton(
+            pdf_frame,
+            text="Generate Deconvolution Plot",
+            variable=self.generate_deconv_plot_var,
+            state="disabled"
+        )
+        self.deconv_plot_check.pack(side=tk.LEFT, padx=15)
+
+        # Actualizar estado del checkbox según el método seleccionado en el observer
+        def on_integration_method_change(*args):
+            method = self.integration_method_var.get()
+            if method == "custom_windows":
+                self.custom_params_frame.pack(fill=tk.X, pady=4, padx=5)
+            else:
+                self.custom_params_frame.pack_forget()
+
+            if method == "deconvolution":
+                self.deconv_plot_check.config(state="normal")
+                self.snr_label.config(text="Min A/\u03c3:")
+                self.snr_hint.config(text="(fit significance; 0 = off)")
+            else:
+                self.generate_deconv_plot_var.set(False)
+                self.deconv_plot_check.config(state="disabled")
+                self.snr_label.config(text="SNR:")
+                self.snr_hint.config(text="(higher = stricter)")
+
+        self.integration_method_var.trace("w", on_integration_method_change)
+
+        # --- File list ---
         self.file_listbox = tk.Listbox(
             list_frame,
             width=70,
@@ -133,25 +287,26 @@ class AnalisisEDS(tk.Frame):
         )
         self.file_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.file_listbox.bind("<Double-1>", self.on_double_click)
-
-        scrollbar = ttk.Scrollbar(
+        scrollbar_list = ttk.Scrollbar(
             list_frame, orient="vertical", command=self.file_listbox.yview
         )
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        self.file_listbox.config(yscrollcommand=scrollbar.set)
+        scrollbar_list.pack(side=tk.RIGHT, fill=tk.Y)
+        self.file_listbox.config(yscrollcommand=scrollbar_list.set)
 
-        # --- Botones de control ---
-        self.button_frame = ttk.Frame(self, style="TFrame")
-        self.button_frame.pack(fill=tk.X, pady=10)
+        # =========================================================================
+        # BOTONES DE CONTROL (FUERA del canvas, siempre visibles abajo)
+        # =========================================================================
+        self.button_frame = ttk.Frame(self.main_container, style="TFrame")
+        self.button_frame.pack(fill=tk.X, pady=10, padx=5, side=tk.BOTTOM)
 
         self.analyze_button = ttk.Button(
-            self.button_frame, text="Analizar EDS", command=self.start_analysis
+            self.button_frame, text="EDS Analysis ", command=self.start_analysis
         )
         self.analyze_button.pack(side=tk.RIGHT, expand=True, padx=(5, 0))
 
         self.cancel_button = ttk.Button(
             self.button_frame,
-            text="Cancelar",
+            text="Cancel",
             command=self.cancel_analysis,
             state="disabled"
         )
@@ -198,7 +353,7 @@ class AnalisisEDS(tk.Frame):
     def cancel_analysis(self):
         """Solicita la cancelación del análisis en curso."""
         if self.progress_win and self.progress_win.winfo_exists():
-            self.log_message_progress("Cancelando análisis...", "WARNING")
+            self.log_message_progress("Analysis Canceled...", "WARNING")
         self.cancel_event.set()
         if self.executor:
             for future in self.futures.values():
@@ -206,7 +361,7 @@ class AnalisisEDS(tk.Frame):
             self.executor.shutdown(wait=False, cancel_futures=True)
         self.cancel_button.config(state="disabled")
         if self.progress_win and self.progress_win.winfo_exists():
-            self.progress_win.status_label.config(text="Cancelando...")
+            self.progress_win.status_label.config(text="Canceled...")
 
     # ----- Métodos para la ventana de progreso -----
 
@@ -286,9 +441,15 @@ class AnalisisEDS(tk.Frame):
         if self.executor is not None:
             return
 
+        # Leer y validar TODOS los widgets en el hilo principal, antes de crear
+        # la ventana de progreso y lanzar el worker.
+        params = self._collect_params()
+        if params is None:
+            return
+
         # Crear ventana de progreso
         self.progress_win = tk.Toplevel(self)
-        self.progress_win.title("Progreso del Análisis EDS")
+        self.progress_win.title("EDS Analysis progress...")
         self.progress_win.geometry("700x550")
         self.progress_win.transient(self)
         self.progress_win.protocol("WM_DELETE_WINDOW", self.on_progress_window_close)
@@ -302,7 +463,7 @@ class AnalisisEDS(tk.Frame):
         )
         self.progress_win.progress_bar.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        self.progress_win.status_label = ttk.Label(frame_progress, text="Iniciando...", width=30)
+        self.progress_win.status_label = ttk.Label(frame_progress, text="Starting...", width=30)
         self.progress_win.status_label.pack(side=tk.RIGHT, padx=5)
 
         # Área de log (con scroll)
@@ -313,7 +474,7 @@ class AnalisisEDS(tk.Frame):
 
         # Botón de cerrar (inicialmente deshabilitado hasta que termine)
         self.progress_win.close_button = ttk.Button(
-            self.progress_win, text="Cerrar", command=self.close_progress_window, state="disabled"
+            self.progress_win, text="Close", command=self.close_progress_window, state="disabled"
         )
         self.progress_win.close_button.pack(pady=5)
 
@@ -321,7 +482,7 @@ class AnalisisEDS(tk.Frame):
         self._setup_output_redirect()
 
         # Ejecutar análisis en un hilo separado
-        threading.Thread(target=self.analyze_eds, daemon=True).start()
+        threading.Thread(target=self.analyze_eds, args=(params,), daemon=True).start()
 
     def _setup_output_redirect(self):
         """Redirige stdout y stderr usando el Tee thread-local (agrupado por tarea)."""
@@ -370,68 +531,90 @@ class AnalisisEDS(tk.Frame):
 
     # ----- Método principal de análisis -----
 
-    def analyze_eds(self):
-        """Ejecuta el análisis (se ejecuta en un hilo secundario)."""
-        self.results = []
+    def _collect_params(self):
+        """Lee y valida todos los widgets Tk. Llamar SOLO desde el hilo principal."""
+        try:
+            umbral = float(self.umbral_var.get().strip())
+        except ValueError:
+            messagebox.showerror("Error", "Threshold must be a number.")
+            return None
+        muestra = self.muestra_entry.get().strip()
+        if not muestra:
+            messagebox.showerror("Error", "Must input sample name.")
+            return None
+        try:
+            cuentas_minimas = float(self.cuentas_minimas_entry.get())
+        except ValueError:
+            messagebox.showerror("Error", "Minimum count must be a number.")
+            return None
+        units_map = {"wt": "weight", "at": "atomic"}
+        units = units_map.get(self.units_var.get(), "weight")
+        elementos_str = self.elementos_entry_var.get()
+        kfactor_path = Path(self.app.RESOURCES_DIR) / "kfactor.txt"
+        elementos_data = extract_kfactors(elementos_str, str(kfactor_path))
+        output_dir = self.output_dir_entry.get().strip() or "output"
+        path = self.current_path
+        spc_files = glob.glob(os.path.join(path, "*.spc"))
+        xml_files = glob.glob(os.path.join(path, "*.xml"))
+        if not spc_files:
+            messagebox.showerror("Error", ".spc, files not found.")
+            return None
+                    # --- Parámetros de integración ---
+        integration_method = self.integration_method_var.get()
+        use_deconvolution = (integration_method == "deconvolution")
+        integration_windows = None
+        background_windows = None
+
+        if integration_method == "custom_windows":
+            try:
+                wl = float(self.window_left_var.get())
+                wr = float(self.window_right_var.get())
+                bw = float(self.bg_width_var.get())
+                integration_windows = [wl, wr]  
+                background_windows = bw         
+            except ValueError:
+                messagebox.showerror("Error", "Window parameters must be numbers.")
+                return None
+
         try:
             snr_umbral = float(self.snr_var.get().strip())
         except ValueError:
             snr_umbral = 3.0
-            self.log_message("Valor SNR inválido. Usando 3.0 (estándar)", "WARNING")
-        # Obtener parámetros en el hilo principal
-        def get_params():
-            try:
-                umbral = float(self.umbral_var.get().strip())
-            except ValueError:
-                messagebox.showerror("Error", "El umbral debe ser un número.")
-                return None
-            muestra = self.muestra_entry.get().strip()
-            if not muestra:
-                messagebox.showerror("Error", "Debe ingresar un nombre de muestra.")
-                return None
-            try:
-                cuentas_minimas = float(self.cuentas_minimas_entry.get())
-            except ValueError:
-                messagebox.showerror("Error", "Cuentas mínimas debe ser un número.")
-                return None
-            units_map = {"wt": "weight", "at": "atomic"}
-            units = units_map.get(self.units_var.get(), "weight")
-            elementos_str = self.elementos_entry_var.get()
-            kfactor_path = Path(self.app.RESOURCES_DIR) / "kfactor.txt"
-            elementos_data = extract_kfactors(elementos_str, str(kfactor_path))
-            output_dir = self.output_dir_entry.get().strip() or "salida"
-            path = self.current_path
-            spc_files = glob.glob(os.path.join(path, "*.spc"))
-            xml_files = glob.glob(os.path.join(path, "*.xml"))
-            if not spc_files:
-                messagebox.showerror("Error", "No se encontraron archivos .spc.")
-                return None
-            return (muestra, cuentas_minimas, units, elementos_data, output_dir, path, spc_files, xml_files, umbral)
 
-        # Obtener parámetros (con timeout)
-        params = None
-        def get_params_callback():
-            nonlocal params
-            params = get_params()
-        self.master.after(0, get_params_callback)
+        return {
+            'muestra': muestra, 'cuentas_minimas': cuentas_minimas, 'units': units,
+            'elementos_data': elementos_data, 'output_dir': output_dir, 'path': path,
+            'spc_files': spc_files, 'xml_files': xml_files, 'umbral': umbral,
+            'snr_umbral': snr_umbral, 'use_deconvolution': use_deconvolution,
+            'integration_windows': integration_windows,
+            'background_windows': background_windows,
+            'generate_pdf': self.generate_pdf_var.get(),
+            'generate_deconv_plot': self.generate_deconv_plot_var.get(),
+        }
 
-        import time
-        timeout = 0
-        while params is None and timeout < 10:
-            time.sleep(0.1)
-            timeout += 0.1
-        if params is None:
-            self.master.after(0, lambda: self.close_progress_window())
-            return
-
-        (muestra, cuentas_minimas, units, elementos_data, output_dir, path, spc_files, xml_files, umbral) = params
-
+    def analyze_eds(self, params):
+        """Hilo secundario: NO toca widgets Tk; recibe todo en `params`."""
+        self.results = []
+        muestra = params['muestra']
+        cuentas_minimas = params['cuentas_minimas']
+        units = params['units']
+        elementos_data = params['elementos_data']
+        output_dir = params['output_dir']
+        spc_files = params['spc_files']
+        xml_files = params['xml_files']
+        umbral = params['umbral']
+        snr_umbral = params['snr_umbral']
+        use_deconvolution = params['use_deconvolution']
+        integration_windows = params['integration_windows']
+        background_windows = params['background_windows']
+        generate_pdf = params['generate_pdf']
+        generate_deconv_plot = params['generate_deconv_plot']
         total = len(spc_files)
 
-        self.master.after(0, lambda: self.update_progress(0, total, "Iniciando..."))
-        self.master.after(0, lambda: self.log_message_progress(f"Iniciando análisis de {total} espectros"))
-        self.master.after(0, lambda: self.log_message_progress(f"Unidades: {units}, Cuentas mínimas: {cuentas_minimas}, Umbral: {umbral}%"))
-        self.master.after(0, lambda: self.log_message_progress(f"Carpeta de salida: {output_dir}"))
+        self.master.after(0, lambda: self.update_progress(0, total, "Starting..."))
+        self.master.after(0, lambda: self.log_message_progress(f"Starting analysis of {total} specters"))
+        self.master.after(0, lambda: self.log_message_progress(f"Units: {units}, Minimal counts: {cuentas_minimas}, Threshold: {umbral}%"))
+        self.master.after(0, lambda: self.log_message_progress(f"Output folder: {output_dir}"))
 
         self.master.after(0, lambda: self.analyze_button.config(state="disabled"))
         self.master.after(0, lambda: self.cancel_button.config(state="normal"))
@@ -458,23 +641,35 @@ class AnalisisEDS(tk.Frame):
                 output_dir=output_dir,
                 units=units,
                 umbral=umbral,
-                snr_umbral=snr_umbral, 
+                snr_umbral=snr_umbral,
+                generate_pdf=generate_pdf,
+                generate_deconv_plot=generate_deconv_plot, 
                 cancel_event=self.cancel_event,
-                verbose=True
+                verbose=True,
+                use_deconvolution=use_deconvolution,
+                integration_windows=integration_windows,
+                background_windows=background_windows,
             )
             self.futures[future] = (i, spc_file)
 
         unit_label = 'wt.%' if units == 'weight' else 'at.%'
 
-        txt_datos_path = os.path.join(output_dir, f"{muestra}_datos_completos.txt")
-        txt_promedio_path = os.path.join(output_dir, f"{muestra}_promedio.txt")
+        txt_datos_path = os.path.join(output_dir, f"{muestra}_completed_data.txt")
+        txt_promedio_path = os.path.join(output_dir, f"{muestra}_mean.txt")
         os.makedirs(output_dir, exist_ok=True)
 
         with open(txt_datos_path, 'w') as f:
-            f.write(f"Elemento;{unit_label};Intensidad;Archivo\n")
+            f.write(f"Element;{unit_label};Intensity;Method;File\n")
 
         processed = 0
         for future in as_completed(self.futures):
+
+            if self.cancel_event.is_set():
+                self.master.after(0, lambda: self.log_message_progress(
+                "Analysis stoped by user.", "WARNING"
+                ))
+                break
+
             i, spc_file = self.futures[future]
             out_text, err_text = "", ""
             try:
@@ -483,31 +678,36 @@ class AnalisisEDS(tk.Frame):
                 if result is not None and result.get('valid', False):
                     self.results.append(result)
                     df = result.get('composition', pd.DataFrame())
-                    Area = result.get('Area', 'Desconocido')
+                    Area = result.get('Area', 'Unknown')
                     Spot = result.get('Spot', '')
                     nombre_archivo = Path(spc_file).name
 
                     # --- ESCRIBIR DATOS COMPLETOS (APPEND) ---
                     with open(txt_datos_path, 'a') as f:
+                        method_used = result.get('method', 'default')
                         for _, row in df.iterrows():
                             if units == 'weight':
                                 percent = row.get('wt.%', 0)
                             else:
                                 percent = row.get('at.%', 0)
-                            intensidad = row.get('Intensidad', 0)
-                            f.write(f"{row['Elemento']};{percent:.2f};{intensidad:.2f};{nombre_archivo}\n")
+                            intensity = row.get('Intensity', 0)
+
+                            elem = row['Element']
+                            energy = result.get('energy_dict', {}).get(elem, '')
+                            line = result.get('line_dict', {}).get(elem, '')
+                            f.write(f"{row['Element']};{percent:.2f};{intensity:.2f};{method_used};{nombre_archivo}\n")
 
                     if not df.empty:
-                        elements = ', '.join(df['Elemento'].tolist())
-                        msg = f"✅ {Area} ({Spot}) - {len(df)} elementos: {elements}"
+                        elements = ', '.join(df['Element'].tolist())
+                        msg = f"✅ {Area} ({Spot}) - {len(df)} element: {elements}"
                     else:
-                        msg = f"⚠️ {Area} ({Spot}) - Sin elementos detectados"
+                        msg = f"⚠️ {Area} ({Spot}) - None element detected"
                 else:
-                    error = result.get('error', 'Error desconocido') if result else 'Sin resultado'
+                    error = result.get('error', 'Unknown Error ') if result else 'No results'
                     msg = f"❌ {Path(spc_file).name}: {error}"
 
             except Exception as e:
-                msg = f"❌ Error en {Path(spc_file).name}: {e}"
+                msg = f"❌ Error in {Path(spc_file).name}: {e}"
                 out_text, err_text = "", ""
 
             processed += 1
@@ -518,15 +718,15 @@ class AnalisisEDS(tk.Frame):
                 self.master.after(0, lambda t=err_text: self.log_block_progress(t, "ERROR"))
 
             self.master.after(0, lambda m=msg: self.log_message_progress(m))
-            self.master.after(0, lambda v=processed, t=total: self.update_progress(v, t, f"Procesado {v}/{t}"))
+            self.master.after(0, lambda v=processed, t=total: self.update_progress(v, t, f"Processed {v}/{t}"))
 
             if self.cancel_event.is_set():
-                self.master.after(0, lambda: self.log_message_progress("Análisis cancelado por el usuario.", "WARNING"))
+                self.master.after(0, lambda: self.log_message_progress("Analysis stoped by user.", "WARNING"))
                 break
 
         # --- BLOQUE DE PROMEDIOS ---
         if self.results:
-            self.log_message_progress("Calculando promedios...", "INFO")
+            self.master.after(0, lambda: self.log_message_progress("Calculating averages...", "INFO"))
             
             all_dfs = []
             for res in self.results:
@@ -534,19 +734,19 @@ class AnalisisEDS(tk.Frame):
                 if df is not None and not df.empty:
                     percent_col = 'wt.%' if units == 'weight' else 'at.%'
                     if percent_col in df.columns:
-                        all_dfs.append(df[['Elemento', percent_col]].copy())
+                        all_dfs.append(df[['Element', percent_col]].copy())
             
             if all_dfs:
                 combined = pd.concat(all_dfs, ignore_index=True)
-                promedio = combined.groupby('Elemento')[percent_col].mean().reset_index()
-                promedio.columns = ['Elemento', f'Promedio_{unit_label}']
+                promedio = combined.groupby('Element')[percent_col].mean().reset_index()
+                promedio.columns = ['Element', f'averge_{unit_label}']
             
                 with open(txt_promedio_path, 'w') as f:
-                    f.write(f"Elemento;{unit_label}\n")
+                    f.write(f"Element;{unit_label}\n")
                     for _, row in promedio.iterrows():
-                        f.write(f"{row['Elemento']};{row[f'Promedio_{unit_label}']:.2f}\n")
+                        f.write(f"{row['Element']};{row[f'averge_{unit_label}']:.2f}\n")
                 
-                self.log_message_progress(f"Archivo de promedios guardado: {txt_promedio_path}", "INFO")
+                self.master.after(0, lambda: self.log_message_progress(f"Averages file saved: {txt_promedio_path}", "INFO"))
 
         # ============================================================
         # FINALIZAR EJECUTOR
@@ -559,25 +759,25 @@ class AnalisisEDS(tk.Frame):
         self.master.after(0, lambda: self.analyze_button.config(state="normal"))
         self.master.after(0, lambda: self.cancel_button.config(state="disabled"))
         self.master.after(0, lambda: self.progress_win.close_button.config(state="normal"))
-        self.master.after(0, lambda: self.progress_win.status_label.config(text="Finalizado"))
+        self.master.after(0, lambda: self.progress_win.status_label.config(text="Finished"))
 
         if self.cancel_event.is_set():
-            self.master.after(0, lambda: self.log_message_progress("Procesamiento interrumpido.", "WARNING"))
+            self.master.after(0, lambda: self.log_message_progress("Processing interrumpted.", "WARNING"))
         else:
-            self.master.after(0, lambda: self.log_message_progress("Análisis completado exitosamente."))
+            self.master.after(0, lambda: self.log_message_progress("Analysis completed."))
             if self.results:
-                self.master.after(0, lambda: self.log_message_progress(f"Se procesaron {len(self.results)} espectros válidos."))
+                self.master.after(0, lambda: self.log_message_progress(f"{len(self.results)} valid spectra where processed."))
                 self.master.after(0, lambda: self.app.tab_estadisticas.set_results(self.results))
                 self.master.after(0, lambda: self.app.tab_estadisticas.update_bar_chart())
                 
                 # Actualizar estadísticas con el archivo de datos completos
-                txt_datos_path = os.path.join(output_dir, f"{muestra}_datos_completos.txt")
+                txt_datos_path = os.path.join(output_dir, f"{muestra}_completed_data.txt")
                 if os.path.exists(txt_datos_path):
                     try:
                         df_nuevo = pd.read_csv(txt_datos_path, sep=";", decimal=".")
                         self.master.after(0, lambda: self.app.tab_estadisticas.cargar_dataframe(df_nuevo))
                     except Exception as e:
-                        logger.error(f"Error al recargar archivo en estadísticas: {e}")
+                        logger.error(f"Error loading statistical file: {e}")
                         
     # ----- Gráfico de barras -----
     def show_bar_chart(self):
@@ -596,32 +796,34 @@ class AnalisisEDS(tk.Frame):
                     percent_col = 'at.%'
                 else:
                     continue
-                df = df[['Elemento', percent_col]].copy()
+                df = df[['Element', percent_col]].copy()
                 all_dfs.append(df)
 
         if not all_dfs:
-            self.log_message_progress("No hay datos para generar gráfico.", "WARNING")
+            self.log_message_progress("No data available to generate graph.", "WARNING")
             return
 
         combined = pd.concat(all_dfs, ignore_index=True)
-        grouped = combined.groupby('Elemento')[percent_col].agg(['mean', 'std']).reset_index()
-        grouped.columns = ['Elemento', 'Media', 'Desviacion']
+        grouped = combined.groupby('Element')[percent_col].agg(['mean', 'std']).reset_index()
+        grouped.columns = ['Element', 'Mean', 'Desviacion']
 
         win = tk.Toplevel(self)
-        win.title("Gráfico de barras - Composición promedio")
+        win.title("Bar Graph - Average composition")
         win.geometry("700x500")
 
-        fig, ax = plt.subplots(figsize=(6, 4))
+        from matplotlib.figure import Figure
+        fig = Figure(figsize=(6, 4))
+        ax = fig.add_subplot(111)
         bars = ax.bar(
-            grouped['Elemento'],
-            grouped['Media'],
+            grouped['Element'],
+            grouped['Mean'],
             yerr=grouped['Desviacion'],
             capsize=5,
             color='skyblue',
             edgecolor='black'
         )
-        ax.set_ylabel(f'Porcentaje ({percent_col})')
-        ax.set_title('Composición promedio de elementos')
+        ax.set_ylabel(f'Percent ({percent_col})')
+        ax.set_title('Average composition of elements')
         ax.grid(axis='y', linestyle='--', alpha=0.7)
 
         for bar in bars:
@@ -636,6 +838,6 @@ class AnalisisEDS(tk.Frame):
         canvas = FigureCanvasTkAgg(fig, master=win)
         canvas.draw()
         canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
-        ttk.Button(win, text="Cerrar", command=win.destroy).pack(pady=5)
+        ttk.Button(win, text="Close", command=win.destroy).pack(pady=5)
 
-        self.log_message_progress(f"Gráfico de barras generado ({percent_col}).", "INFO")
+        self.log_message_progress(f"Bar graph generated ({percent_col}).", "INFO")
