@@ -5,7 +5,7 @@ import sys
 import os
 from pathlib import Path
 
-# Añadir el directorio actual al sys.path para encontrar el paquete
+# Add the current directory to sys.path to locate the package.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from gui.main_window import App
