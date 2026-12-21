@@ -44,7 +44,7 @@ def perform_deconvolution(
             plot=False,
         )
     except Exception as e:
-        logger.error(f"Error en perform_eds_deconvolution: {e}")
+        logger.error(f"Error in perform_eds_deconvolution: {e}")
         return {
             'composition': pd.DataFrame(),
             'eliminated_elements': list(elements_list),
