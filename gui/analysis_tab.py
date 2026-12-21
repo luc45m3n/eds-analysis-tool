@@ -166,7 +166,7 @@ class AnalisisEDS(tk.Frame):
 
         self.snr_label = ttk.Label(filter_row, text="SNR:")
         self.snr_label.pack(side=tk.LEFT, padx=(0, 5))
-        self.snr_var = tk.StringVar(value="3.0")
+        self.snr_var = tk.StringVar(value="0.0")
         self.snr_combo = ttk.Combobox(
             filter_row,
             textvariable=self.snr_var,
