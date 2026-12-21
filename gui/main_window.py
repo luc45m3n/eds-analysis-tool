@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Ventana principal de la aplicación.
+Main application window.
 """
 
 import tkinter as tk
