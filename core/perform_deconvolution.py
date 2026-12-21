@@ -1,17 +1,20 @@
 # -*- coding: utf-8 -*-
 """
-Deconvolución basada en modelo automático de HyperSpy para cuantificación EDS.
+Deconvolution based on HyperSpy's automatic model for EDS quantification.
 
-Flujo:
-1. Crear modelo automático del espectro (HyperSpy detecta picos)
-2. Ajustar fondo y modelo inicial
-3. Bucle iterativo: calcular porcentajes atómicos/peso, eliminar el elemento
-   con menor contribución si está por debajo del umbral, remover sus
-   componentes del modelo, re-ajustar, y repetir hasta convergencia.
+Workflow:
 
-Este enfoque aprovecha que HyperSpy ya conoce los perfiles teóricos de
-las líneas de rayos X (Kα, Kβ, Lα, etc.) y sus intensidades relativas,
-por lo que la separación de picos solapados es físicamente consistente.
+    1 - Create an automatic model of the spectrum (HyperSpy detects peaks).
+
+    2 -  Fit the background and initial model.
+
+    3 - Iterative loop: calculate atomic/weight percentages, remove the element 
+    with the lowest contribution if it falls below the threshold, remove its 
+    components from the model, refit, and repeat until convergence.
+
+This approach takes advantage of the fact that HyperSpy already knows the 
+theoretical profiles of X-ray emission lines (Kα, Kβ, Lα, etc.) and their 
+relative intensities, ensuring that overlapping peak separation is physically consistent.
 """
 
 import logging
@@ -24,17 +27,17 @@ logger = logging.getLogger(__name__)
 
 
 def _get_atomic_weight(element: str) -> float:
-    """Obtiene el peso atómico desde la base de datos de exspy."""
+    """Retrieves the atomic weight from the eXSpy database."""
     try:
         elem_obj = getattr(exspy.material.elements, element)
         return float(elem_obj.General_properties.atomic_weight)
     except Exception as e:
-        logger.warning(f"No se pudo obtener peso atómico para {element}: {e}")
+        logger.warning(f"Could not retrieve the atomic weight for {element}: {e}")
         return 1.0
 
 
 def _get_line_energy(element: str, line: str = 'Ka') -> float | None:
-    """Obtiene la energía (keV) de una línea de rayos X."""
+    """Retrieves the energy (keV) of an X-ray line."""
     try:
         elem_obj = getattr(exspy.material.elements, element)
         return float(getattr(elem_obj.Atomic_properties.Xray_lines, line).energy_keV)
@@ -43,8 +46,9 @@ def _get_line_energy(element: str, line: str = 'Ka') -> float | None:
 
 def _extract_filtered_areas(model) -> dict:
     """
-    Extrae las áreas asegurando que se use la familia de rayos X correcta 
-    según el elemento (ej: _La para tierras raras, _Ka para metales de transición/ligeros).
+    Extracts the peak areas, ensuring that the correct X-ray line family is used for 
+    each element (e.g., _La for rare earth elements, _Ka for transition metals and light 
+    elements).
     """
     elementos_familia_l = {'La', 'Ce', 'Pr', 'Nd', 'Sm', 'Eu', 'Gd', 'Tb', 'Dy', 'Ho', 'Er', 'Tm', 'Yb', 'Lu'}
     
@@ -87,17 +91,17 @@ def perform_deconvolution(
     max_iterations: int = 20,
 ) -> dict:
     """
-    Realiza cuantificación EDS por deconvolución de modelo con refinamiento
-    iterativo por umbral de porcentaje.
+    Performs EDS quantification using model-based deconvolution with iterative 
+    refinement based on a percentage threshold.
 
     Returns
     -------
     dict con claves:
-        - composition: pd.DataFrame con Element, wt.%/at.%, Intensidad
+        - composition: pd.DataFrame with Element, wt.%/at.%, Intensity
         - eliminated_elements: list
         - energy_dict: dict
         - line_dict: dict
-        - intensity_dict: dict (área neta por elemento)
+        - intensity_dict: dict (Net area per element)
     """
     # 1. Obtener beam_energy del metadata si no se pasó
     if beam_energy is None:
@@ -105,7 +109,7 @@ def perform_deconvolution(
             beam_energy = float(signal.metadata.Acquisition_instrument.TEM.beam_energy)
         except Exception:
             beam_energy = 200.0
-            logger.warning(f"beam_energy no disponible, usando default {beam_energy} keV")
+            logger.warning(f"beam_energy unavailable; using default {beam_energy} keV")
 
     # 2. Crear modelo automático de HyperSpy
     model = signal.create_model()
@@ -115,7 +119,7 @@ def perform_deconvolution(
         model.fit_background()
         model.fit()
     except Exception as e:
-        logger.error(f"Error en ajuste inicial del modelo: {e}")
+        logger.error(f"Error during initial model fitting: {e}")
         return {
             'composition': pd.DataFrame(),
             'eliminated_elements': list(elements_list),
@@ -133,14 +137,14 @@ def perform_deconvolution(
         if hasattr(comp, 'A'):
             element = name.split('_')[0]
             if element not in elementos_set:
-                logger.debug(f"Removiendo componente no deseado: {name}")
+                logger.debug(f"Removing unwanted component: {name}")
                 model.remove(comp)
 
     # Re-ajustar tras remover contaminantes
     try:
         model.fit()
     except Exception as e:
-        logger.warning(f"Error en re-ajuste tras filtrar contaminantes: {e}")
+        logger.warning(f"Error during refitting after contaminant filtering: {e}")
 
     # 5. Extraer áreas iniciales
     max_areas = _extract_filtered_areas(model)
@@ -192,13 +196,13 @@ def perform_deconvolution(
 
         # Criterio de parada: todos los elementos superan el umbral
         if elemento_a_eliminar is None:
-            logger.info(f"Convergencia alcanzada en iteración {iteration + 1}")
+            logger.info(f"Convergence achieved at iteration {iteration + 1}")
             break
 
         # Eliminar elemento
         logger.info(
-            f"Iteración {iteration + 1}: '{elemento_a_eliminar}' "
-            f"({menor_pct:.2f}%) por debajo del umbral. Removiendo..."
+            f"Iteration {iteration + 1}: '{elemento_a_eliminar}' "
+            f"({menor_pct:.2f}%) Below the threshold. Removing..."
         )
         eliminated.append(elemento_a_eliminar)
         active_elements.discard(elemento_a_eliminar)
@@ -213,7 +217,7 @@ def perform_deconvolution(
         try:
             model.fit()
         except Exception as e:
-            logger.warning(f"Error en re-ajuste iteración {iteration + 1}: {e}")
+            logger.warning(f"Error during refitting at iteration {iteration + 1}: {e}")
             break
 
         # Actualizar áreas máximas tras re-ajuste
