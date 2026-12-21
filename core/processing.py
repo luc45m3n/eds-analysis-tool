@@ -99,7 +99,7 @@ def process_spectrum(
 
     # Si no es válido, registrar y salir
     if not result['valid']:
-        with open(os.path.join(output_dir, "CuentasInsuficientes.txt"), "a") as f:
+        with open(os.path.join(output_dir, "InsufficientCounts.txt"), "a") as f:
             f.write(f"Delete File - {Area} - {Spot} - Insufficient Counts - #Cuentas: {total_counts:.0f}\n")
         logger.info(f"Delete File {Area} {Spot} - Insufficient Counts #Cuentas: {total_counts:.0f}")
         return {
