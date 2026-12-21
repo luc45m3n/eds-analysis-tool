@@ -294,7 +294,7 @@ class AnalisisEDS(tk.Frame):
         self.file_listbox.config(yscrollcommand=scrollbar_list.set)
 
         # =========================================================================
-        # BOTONES DE CONTROL (FUERA del canvas, siempre visibles abajo)
+        # CONTROL BUTTONS (OUTSIDE the canvas, always visible at the bottom)
         # =========================================================================
         self.button_frame = ttk.Frame(self.main_container, style="TFrame")
         self.button_frame.pack(fill=tk.X, pady=10, padx=5, side=tk.BOTTOM)
@@ -315,7 +315,7 @@ class AnalisisEDS(tk.Frame):
         self.update_file_list()
         
 
-    # ----- Métodos existentes -----
+    # ----- Existent methods -----
 
     def select_output_dir(self):
         folder = filedialog.askdirectory()
@@ -366,7 +366,7 @@ class AnalisisEDS(tk.Frame):
     # ----- Métodos para la ventana de progreso -----
 
     def log_message_progress(self, msg, level="INFO"):
-        """Escribe UNA línea de mensaje en el área de log de la ventana de progreso."""
+        """Write ONE message line in the progress window's log area."""
         if self.progress_win and self.progress_win.winfo_exists():
             self.progress_win.log_text.config(state='normal')
             self.progress_win.log_text.insert(tk.END, f"[{level}] {msg}\n")
@@ -376,9 +376,9 @@ class AnalisisEDS(tk.Frame):
 
     def log_block_progress(self, text, level="TERMINAL"):
         """
-        Inserta un BLOQUE de texto (potencialmente varias líneas, p.ej. la tabla
-        completa de un espectro) de una sola vez, en un único acceso al widget,
-        para que no se intercale con bloques de otros hilos/tareas.
+        Insert a text BLOCK (potentially multiple lines, e.g., the complete spectrum table) 
+        all at once, in a single widget access, to prevent interleaving with blocks from other 
+        threads/tasks.
         """
         if self.progress_win and self.progress_win.winfo_exists():
             self.progress_win.log_text.config(state='normal')
@@ -399,23 +399,23 @@ class AnalisisEDS(tk.Frame):
     # ----- Clase para capturar stdout/stderr agrupando por tarea/hilo -----
     class ThreadLocalTee:
         """
-        Redirige stdout/stderr. En vez de escribir línea por línea directo al log
-        (lo cual, con varios hilos en paralelo, genera intercalado/solapamiento),
-        cada hilo acumula su salida en un buffer propio (threading.local). El
-        buffer se vacía explícitamente con start_capture()/stop_capture() al
-        principio y al final de cada tarea, y el texto completo se vuelca al
-        log como un solo bloque.
+        Redirect stdout/stderr. Instead of writing directly to the log line by line 
+        (which causes interleaving/overlapping when multiple threads run in parallel),
+          each thread accumulates its output in its own buffer (threading.local). 
+          The buffer is explicitly flushed using start_capture()/stop_capture() at 
+          the beginning and end of each task, and the complete text is written to the log 
+          as a single block.
         """
         def __init__(self, original_stream):
             self.original_stream = original_stream
             self._local = threading.local()
 
         def start_capture(self):
-            """Llamar al comienzo de la tarea, dentro del hilo worker."""
+            """Call at the beginning of the task, inside the worker thread."""
             self._local.buffer = io.StringIO()
 
         def stop_capture(self):
-            """Llamar al final de la tarea. Devuelve el texto acumulado y limpia."""
+            """Call at the end of the task. Return the accumulated text and clear the buffer."""
             buf = getattr(self._local, "buffer", None)
             text = buf.getvalue() if buf is not None else ""
             self._local.buffer = None
@@ -437,7 +437,7 @@ class AnalisisEDS(tk.Frame):
                 self.original_stream.flush()
 
     def start_analysis(self):
-        """Inicia el análisis en un hilo separado y abre la ventana de progreso."""
+        """Start the analysis in a separate thread and open the progress window."""
         if self.executor is not None:
             return
 
@@ -485,30 +485,30 @@ class AnalisisEDS(tk.Frame):
         threading.Thread(target=self.analyze_eds, args=(params,), daemon=True).start()
 
     def _setup_output_redirect(self):
-        """Redirige stdout y stderr usando el Tee thread-local (agrupado por tarea)."""
+        """Redirect stdout and stderr using the thread-local Tee (grouped by task)."""
         self.stdout_logger = self.ThreadLocalTee(self._original_stdout)
         self.stderr_logger = self.ThreadLocalTee(self._original_stderr)
         sys.stdout = self.stdout_logger
         sys.stderr = self.stderr_logger
 
     def _restore_output(self):
-        """Restaura stdout y stderr a sus valores originales."""
+        """Restore stdout and stderr to their original values."""
         sys.stdout = self._original_stdout
         sys.stderr = self._original_stderr
 
     def close_progress_window(self):
-        """Cierra la ventana de progreso y restaura la salida."""
+        """Close the progress window and restore the output streams."""
         self._restore_output()
         if self.progress_win and self.progress_win.winfo_exists():
             self.progress_win.destroy()
             self.progress_win = None
 
     def on_progress_window_close(self):
-        """Maneja el cierre manual de la ventana (no permite cerrar durante el análisis)."""
+        """Handle manual window closing (prevent closing while the analysis is running)."""
         if self.analyze_button['state'] == 'disabled':
             messagebox.showwarning(
-                "Análisis en curso",
-                "El análisis está en progreso. No puedes cerrar esta ventana."
+                "Analysis in progress",
+                "The analysis is currently running. You cannot close this window."
             )
         else:
             self.close_progress_window()
@@ -516,9 +516,11 @@ class AnalisisEDS(tk.Frame):
     # ----- Wrapper que corre en cada hilo worker: captura su propia salida -----
     def _process_spectrum_captured(self, **kwargs):
         """
-        Se ejecuta DENTRO del hilo worker del ThreadPoolExecutor.
-        Activa la captura de stdout/stderr para ESTE hilo, corre process_spectrum,
-        y devuelve el resultado junto con todo lo que se imprimió, como texto.
+        Runs INSIDE the ThreadPoolExecutor worker thread.
+
+        Enables stdout/stderr capture for THIS thread, 
+        executes process_spectrum, and returns the result along 
+        with all printed output as text.
         """
         self.stdout_logger.start_capture()
         self.stderr_logger.start_capture()
@@ -532,7 +534,7 @@ class AnalisisEDS(tk.Frame):
     # ----- Método principal de análisis -----
 
     def _collect_params(self):
-        """Lee y valida todos los widgets Tk. Llamar SOLO desde el hilo principal."""
+        """Read and validate all Tk widgets. Call ONLY from the main thread."""
         try:
             umbral = float(self.umbral_var.get().strip())
         except ValueError:
@@ -593,7 +595,7 @@ class AnalisisEDS(tk.Frame):
         }
 
     def analyze_eds(self, params):
-        """Hilo secundario: NO toca widgets Tk; recibe todo en `params`."""
+        """Worker thread: does NOT interact with Tk widgets; receives all inputs through `params`."""
         self.results = []
         muestra = params['muestra']
         cuentas_minimas = params['cuentas_minimas']
@@ -627,9 +629,7 @@ class AnalisisEDS(tk.Frame):
         self.executor = ThreadPoolExecutor(max_workers=4)
         self.futures = {}
         for i, spc_file in enumerate(spc_files):
-            # Nota: ahora se somete el WRAPPER (_process_spectrum_captured),
-            # no process_spectrum directamente, para poder capturar su salida
-            # por tarea y evitar el solapamiento en el log.
+            
             future = self.executor.submit(
                 self._process_spectrum_captured,
                 spc_file=spc_file,
@@ -749,7 +749,7 @@ class AnalisisEDS(tk.Frame):
                 self.master.after(0, lambda: self.log_message_progress(f"Averages file saved: {txt_promedio_path}", "INFO"))
 
         # ============================================================
-        # FINALIZAR EJECUTOR
+        # SHUT DOWN EXECUTOR.
         # ============================================================
         if self.executor:
             self.executor.shutdown(wait=False)
@@ -781,7 +781,7 @@ class AnalisisEDS(tk.Frame):
                         
     # ----- Gráfico de barras -----
     def show_bar_chart(self):
-        """Genera un gráfico de barras con el promedio de wt% o at% de cada elemento."""
+        """Generate a bar chart showing the average wt% or at% of each element."""
         if not self.results:
             return
 
