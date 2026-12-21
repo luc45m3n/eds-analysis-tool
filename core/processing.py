@@ -28,7 +28,7 @@ def process_spectrum(
     output_dir: str = "output",
     units: str = "weight",
     umbral: float = 1.0,
-    snr_umbral: float = 3.0, 
+    snr_umbral: float = 0.0, 
     generate_pdf: bool = True,
     cancel_event: threading.Event = None,
     verbose: bool = True,
